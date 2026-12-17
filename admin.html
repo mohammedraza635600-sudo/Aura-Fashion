@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Aura Admin</title>
+<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<style>
+:root{--bg:#EEF0F1;--ink:#151618;--mute:#5A6065;--line:#CED3D6;--card:#fff;--dark:#3C4449}
+*{box-sizing:border-box}body{margin:0;font:15px/1.5 system-ui,sans-serif;background:var(--bg);color:var(--ink)}
+button,input,select,textarea{font:inherit}
+input,select,textarea{width:100%;padding:9px 11px;border:1px solid var(--line);background:#fff;color:var(--ink);border-radius:4px}
+label{display:block;font-size:.85rem;color:var(--mute);margin:12px 0 4px}
+.btn{background:var(--dark);color:#fff;border:0;padding:9px 16px;border-radius:4px;cursor:pointer}
+.btn.alt{background:#fff;color:var(--ink);border:1px solid var(--line)}.btn.bad{background:#9B2C2C}
+.box{max-width:380px;margin:12vh auto;background:var(--card);padding:28px;border:1px solid var(--line)}
+.box h1{margin:0 0 6px;font-size:1.4rem;letter-spacing:.2em}
+#app{display:grid;grid-template-columns:200px 1fr;min-height:100vh}
+#nav{background:var(--dark);color:#fff;padding:20px 14px;display:flex;flex-direction:column;gap:4px}
+#nav b{letter-spacing:.2em;margin-bottom:14px}
+#nav button{background:none;border:0;color:#CED3D6;text-align:left;padding:9px 10px;cursor:pointer;border-radius:4px}
+#nav button.on,#nav button:hover{background:#4D565C;color:#fff}
+#main{padding:24px;overflow:auto}
+h2{margin:0 0 14px}
+.bar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:14px}.bar select{width:auto}
+table{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--line)}
+th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:middle}
+th{font-size:.8rem;color:var(--mute);font-weight:600}tr.row{cursor:pointer}tr.row:hover{background:#F6F7F8}
+.tag{display:inline-block;padding:2px 9px;border-radius:99px;background:#E2E6E8;font-size:.8rem}
+.tag.new{background:#FFE9A8}.tag.shipped,.tag.delivered{background:#CDE8D6}.tag.cancelled,.tag.returned{background:#F2CFCF}
+.stats{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px}.stats span{background:var(--card);border:1px solid var(--line);padding:6px 12px}
+dialog{border:1px solid var(--line);padding:24px;width:min(560px,94vw);max-height:92vh;overflow:auto}
+dialog::backdrop{background:rgba(21,22,24,.5)}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.media{display:flex;flex-wrap:wrap;gap:8px;margin-top:6px}
+.media div{position:relative;width:84px;height:84px;background:#E2E6E8}
+.media img,.media video{width:100%;height:100%;object-fit:cover}
+.media button{position:absolute;top:2px;right:2px;border:0;background:#151618;color:#fff;cursor:pointer;width:22px;height:22px}
+.perm{display:flex;gap:8px;align-items:center;margin:6px 0;color:var(--ink);font-size:.95rem}.perm input{width:auto}
+.thumb{width:44px;height:44px;object-fit:cover;background:#E2E6E8;display:block}
+.tl{margin:8px 0 0;padding:0;list-style:none;color:var(--mute);font-size:.9rem}
+#toast{position:fixed;bottom:18px;left:50%;translate:-50% 0;background:var(--ink);color:#fff;padding:10px 18px;display:none;z-index:9}
+.err{color:#9B2C2C;min-height:1.4em;font-size:.9rem}
+@media(max-width:760px){#app{grid-template-columns:1fr}#nav{flex-direction:row;flex-wrap:wrap}.grid2{grid-template-columns:1fr}}
+</style></head>
+<body>
+<div id="login" class="box"><h1>AURA</h1><p style="color:var(--mute);margin:0 0 8px">Admin panel</p>
+ <form id="lf"><label for="em">Email</label><input id="em" type="email" autocomplete="username" required>
+ <label for="pw">Password</label><input id="pw" type="password" autocomplete="current-password" minlength="8" required>
+ <p class="err" id="lerr" role="status"></p>
+ <button class="btn" type="submit">Sign in</button> <button class="btn alt" type="button" id="su">Create account</button></form>
+ <p style="color:var(--mute);font-size:.85rem">You can open the panel only after the owner approves your email.</p></div>
+<div id="app" hidden><nav id="nav"></nav><main id="main"></main></div>
+<dialog id="dlg"></dialog><div id="toast" role="status"></div>
+<script>
+var SB_URL="https://zxlfuydarrcjtfytfnfy.supabase.co",SB_KEY="sb_publishable_TIq4Z6DU6P93-hnpEKuxig_sNzuwu6R";
+var db=supabase.createClient(SB_URL,SB_KEY),me=null,tab="orders",PR=[],OR=[],CU=[];
+var PERMS=[["orders.view","View orders"],["orders.update","Update order status and tracking"],["customers.view","View customers (CRM)"],["customers.edit","Edit customer notes and tags"],["products.add","Add products"],["products.edit","Edit products and their photos and videos"],["products.delete","Delete products"],["admins.manage","Manage admins and permissions"]];
+var STATUS=["new","confirmed","packed","shipped","delivered","cancelled","returned"],CATS=["T-shirts","Shirts","Shoes","Watches","Sunglasses"];
+function $(i){return document.getElementById(i)}
+function esc(t){return String(t==null?"":t).replace(/[&<>"']/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})}
+function inr(n){return "₹"+Number(n||0).toLocaleString("en-IN")}
+function can(p){return !!me&&me.active&&(me.role==="owner"||me.permissions.indexOf(p)>-1)}
+function toast(m){var t=$("toast");t.textContent=m;t.style.display="block";setTimeout(function(){t.style.display="none"},3200)}
+function dlg(h){$("dlg").innerHTML=h;$("dlg").showModal()}
+function closeDlg(){$("dlg").close()}
+function fmt(d){return new Date(d).toLocaleString("en-IN",{dateStyle:"medium",timeStyle:"short"})}
+function pname(id){var p=PR.filter(function(x){return x.id===id})[0];return p?p.name:"Unknown product"}
+
+/* ---------- login ---------- */
+$("lf").onsubmit=async function(e){e.preventDefault();var r=await db.auth.signInWithPassword({email:$("em").value.trim(),password:$("pw").value});if(r.error){$("lerr").textContent=r.error.message;return}boot()};
+$("su").onclick=async function(){var r=await db.auth.signUp({email:$("em").value.trim(),password:$("pw").value});$("lerr").textContent=r.error?r.error.message:"Account created. Confirm the email we sent, then sign in."};
+async function boot(){
+ var s=(await db.auth.getSession()).data.session;
+ if(!s){$("login").hidden=false;$("app").hidden=true;return}
+ var r=await db.from("admins").select("*").eq("email",s.user.email.toLowerCase()).maybeSingle();
+ if(!r.data||!r.data.active){await db.auth.signOut();$("login").hidden=false;$("app").hidden=true;$("lerr").textContent="This email has no admin access. Ask the owner to add it.";return}
+ me=r.data;$("login").hidden=true;$("app").hidden=false;
+ var tabs=[["orders","Orders",can("orders.view")],["customers","Customers (CRM)",can("customers.view")],["products","Products",true],["admins","Admins",can("admins.manage")]].filter(function(t){return t[2]});
+ $("nav").innerHTML='<b>AURA</b>'+tabs.map(function(t){return '<button data-t="'+t[0]+'">'+t[1]+'</button>'}).join("")+'<button id="out" style="margin-top:auto">Sign out ('+esc(me.name||me.email)+')</button>';
+ $("out").onclick=async function(){await db.auth.signOut();location.reload()};
+ $("nav").onclick=function(e){if(e.target.dataset.t)go(e.target.dataset.t)};
+ go(tabs[0][0]);
+}
+async function go(t){tab=t;document.querySelectorAll("#nav [data-t]").forEach(function(b){b.className=b.dataset.t===t?"on":""});$("main").innerHTML="Loading...";await({orders:orders,customers:customers,products:products,admins:admins}[t])()}
+async function loadProds(){var r=await db.from("products").select("*").order("sort_order").order("created_at");PR=r.data||[]}
+
+/* ---------- orders and tracking ---------- */
+async function orders(){
+ await loadProds();var f=$("fs")?$("fs").value:"";
+ var r=await db.from("orders").select("*").order("created_at",{ascending:false}).limit(300);OR=r.data||[];
+ var cnt={};OR.forEach(function(o){cnt[o.status]=(cnt[o.status]||0)+1});
+ var list=OR.filter(function(o){return !f||o.status===f});
+ $("main").innerHTML='<h2>Orders</h2><div class="stats">'+STATUS.map(function(s){return '<span>'+s+': <b>'+(cnt[s]||0)+'</b></span>'}).join("")+'</div><div class="bar"><select id="fs"><option value="">All statuses</option>'+STATUS.map(function(s){return '<option'+(s===f?" selected":"")+'>'+s+'</option>'}).join("")+'</select></div><table><tr><th>Order</th><th>Date</th><th>Customer</th><th>Total</th><th>Payment</th><th>Status</th></tr>'+
+ (list.map(function(o){return '<tr class="row" data-o="'+o.id+'"><td>#'+o.order_no+'</td><td>'+fmt(o.created_at)+'</td><td>'+esc(o.customer_name)+'<br><small>'+esc(o.phone)+'</small></td><td>'+inr(o.total)+'</td><td>'+esc(o.payment_status)+'</td><td><span class="tag '+o.status+'">'+o.status+'</span></td></tr>'}).join("")||'<tr><td colspan="6">No orders yet.</td></tr>')+'</table>';
+ $("fs").onchange=orders;
+ $("main").onclick=function(e){var tr=e.target.closest("[data-o]");if(tr)openOrder(tr.dataset.o)};
+}
+async function openOrder(id){
+ var o=OR.filter(function(x){return x.id===id})[0],ev=(await db.from("order_events").select("*").eq("order_id",id).order("created_at",{ascending:false})).data||[],ed=can("orders.update"),d=ed?"":" disabled";
+ var it=(o.items||[]).map(function(i){return '<li>'+esc(pname(i.id))+' × '+(i.qty||1)+'</li>'}).join("");
+ dlg('<h2>Order #'+o.order_no+'</h2><p>'+esc(o.customer_name)+' · '+esc(o.phone)+'<br>'+fmt(o.created_at)+' · <b>'+inr(o.total)+'</b></p><ul>'+it+'</ul>'+
+ '<div class="grid2"><div><label>Status</label><select id="o_s"'+d+'>'+STATUS.map(function(s){return '<option'+(s===o.status?" selected":"")+'>'+s+'</option>'}).join("")+'</select></div><div><label>Payment</label><select id="o_p"'+d+'>'+["pending","paid","refunded"].map(function(s){return '<option'+(s===o.payment_status?" selected":"")+'>'+s+'</option>'}).join("")+'</select></div>'+
+ '<div><label>Courier</label><input id="o_c" value="'+esc(o.courier)+'"'+d+'></div><div><label>Tracking number</label><input id="o_t" value="'+esc(o.tracking_no)+'"'+d+'></div></div>'+
+ '<label>Internal notes</label><textarea id="o_n" rows="3"'+d+'>'+esc(o.notes)+'</textarea>'+
+ '<label>History</label><ul class="tl">'+(ev.map(function(e){return '<li>'+fmt(e.created_at)+': <b>'+esc(e.status)+'</b>'+(e.note?' ('+esc(e.note)+')':'')+' by '+esc(e.by_email)+'</li>'}).join("")||'<li>No updates yet.</li>')+'</ul>'+
+ '<p style="margin-top:18px">'+(ed?'<button class="btn" id="o_save">Save</button> ':'')+'<button class="btn alt" onclick="closeDlg()">Close</button></p>');
+ if(ed)$("o_save").onclick=async function(){
+  var s=$("o_s").value,r=await db.from("orders").update({status:s,payment_status:$("o_p").value,courier:$("o_c").value.trim(),tracking_no:$("o_t").value.trim(),notes:$("o_n").value,updated_at:new Date().toISOString()}).eq("id",id);
+  if(r.error)return toast(r.error.message);
+  if(s!==o.status||$("o_t").value.trim()!==o.tracking_no)await db.from("order_events").insert({order_id:id,status:s,note:$("o_t").value.trim()?"Tracking "+$("o_c").value.trim()+" "+$("o_t").value.trim():"",by_email:me.email});
+  closeDlg();toast("Order updated");orders()};
+}
+
+/* ---------- customers (CRM) ---------- */
+async function customers(){
+ var r=await db.from("customers").select("*").order("created_at",{ascending:false});CU=r.data||[];
+ var o=can("orders.view")?((await db.from("orders").select("customer_id,total,status")).data||[]):[],st={};
+ o.forEach(function(x){if(x.status==="cancelled")return;var s=st[x.customer_id]||(st[x.customer_id]={n:0,t:0});s.n++;s.t+=x.total});
+ $("main").innerHTML='<h2>Customers</h2><table><tr><th>Name</th><th>Phone</th><th>Orders</th><th>Spent</th><th>Tags</th><th>Notes</th></tr>'+(CU.map(function(c){var s=st[c.id]||{n:0,t:0};return '<tr class="row" data-c="'+c.id+'"><td>'+esc(c.name)+'</td><td>'+esc(c.phone)+'</td><td>'+s.n+'</td><td>'+inr(s.t)+'</td><td>'+c.tags.map(function(t){return '<span class="tag">'+esc(t)+'</span> '}).join("")+'</td><td>'+esc(c.notes.slice(0,50))+'</td></tr>'}).join("")||'<tr><td colspan="6">No customers yet.</td></tr>')+'</table>';
+ $("main").onclick=function(e){var tr=e.target.closest("[data-c]");if(!tr)return;var c=CU.filter(function(x){return x.id===tr.dataset.c})[0],ed=can("customers.edit"),d=ed?"":" disabled";
+  dlg('<h2>'+esc(c.name||c.phone)+'</h2><p>'+esc(c.phone)+'</p><label>Tags (comma separated, e.g. vip, repeat)</label><input id="c_t" value="'+esc(c.tags.join(", "))+'"'+d+'><label>Notes</label><textarea id="c_n" rows="5"'+d+'>'+esc(c.notes)+'</textarea><p style="margin-top:18px">'+(ed?'<button class="btn" id="c_save">Save</button> ':'')+'<button class="btn alt" onclick="closeDlg()">Close</button></p>');
+  if(ed)$("c_save").onclick=async function(){var r=await db.from("customers").update({notes:$("c_n").value,tags:$("c_t").value.split(",").map(function(t){return t.trim()}).filter(Boolean)}).eq("id",c.id);if(r.error)return toast(r.error.message);closeDlg();toast("Saved");customers()}};
+}
+
+/* ---------- products: 6 photos, 2 videos ---------- */
+var ed=null,gone=[];
+function pathOf(u){var i=u.indexOf("/product-media/");return i>-1?decodeURIComponent(u.slice(i+15)):null}
+async function products(){
+ await loadProds();
+ $("main").innerHTML='<h2>Products</h2><div class="bar">'+(can("products.add")?'<button class="btn" id="padd">Add product</button>':'')+'</div><table><tr><th></th><th>Name</th><th>Category</th><th>Price</th><th>Media</th><th>Stock</th><th></th></tr>'+(PR.map(function(p){return '<tr><td>'+(p.images[0]?'<img class="thumb" src="'+esc(p.images[0])+'" alt="">':'<span class="thumb"></span>')+'</td><td>'+esc(p.name)+'</td><td>'+esc(p.category)+'</td><td>'+inr(p.price)+'</td><td>'+p.images.length+' photos, '+p.videos.length+' videos</td><td>'+(p.in_stock?"In stock":"Hidden")+'</td><td>'+(can("products.edit")?'<button class="btn alt" data-e="'+p.id+'">Edit</button> ':'')+(can("products.delete")?'<button class="btn bad" data-d="'+p.id+'">Delete</button>':'')+'</td></tr>'}).join("")||'<tr><td colspan="7">No products.</td></tr>')+'</table>';
+ if($("padd"))$("padd").onclick=function(){pform(null)};
+ $("main").onclick=function(e){var b=e.target;if(b.dataset.e)pform(b.dataset.e);if(b.dataset.d)delProd(b.dataset.d)};
+}
+function pform(id){
+ var p=id?PR.filter(function(x){return x.id===id})[0]:{name:"",category:CATS[0],description:"",price:"",in_stock:true,images:[],videos:[],sort_order:0};
+ ed={id:id,images:p.images.slice(),videos:p.videos.slice()};gone=[];
+ dlg('<h2>'+(id?"Edit":"Add")+' product</h2><label>Name</label><input id="p_n" value="'+esc(p.name)+'"><div class="grid2"><div><label>Category</label><select id="p_c">'+CATS.map(function(c){return '<option'+(c===p.category?" selected":"")+'>'+c+'</option>'}).join("")+'</select></div><div><label>Price (₹)</label><input id="p_p" type="number" min="0" value="'+esc(p.price)+'"></div></div>'+
+ '<label>Description</label><input id="p_d" value="'+esc(p.description)+'"><label class="perm"><input id="p_s" type="checkbox"'+(p.in_stock?" checked":"")+'> Visible on the website</label>'+
+ '<label>Photos (max 6, first one is the main photo)</label><div class="media" id="m_i"></div><input id="f_i" type="file" accept="image/jpeg,image/png,image/webp" multiple>'+
+ '<label>Videos (max 2, up to 50 MB each)</label><div class="media" id="m_v"></div><input id="f_v" type="file" accept="video/mp4,video/webm,video/quicktime" multiple>'+
+ '<p class="err" id="p_e"></p><p><button class="btn" id="p_save">Save</button> <button class="btn alt" onclick="closeDlg()">Cancel</button></p>');
+ mdraw();
+ $("m_i").onclick=$("m_v").onclick=function(e){var k=e.target.dataset.x;if(!k)return;var a=k[0]==="i"?ed.images:ed.videos,i=+k.slice(1);var u=a.splice(i,1)[0];if(u)gone.push(u);mdraw()};
+ $("p_save").onclick=psave;
+}
+function mdraw(){
+ $("m_i").innerHTML=ed.images.map(function(u,i){return '<div><img src="'+esc(u)+'" alt=""><button data-x="i'+i+'" aria-label="Remove photo">×</button></div>'}).join("");
+ $("m_v").innerHTML=ed.videos.map(function(u,i){return '<div><video src="'+esc(u)+'" muted></video><button data-x="v'+i+'" aria-label="Remove video">×</button></div>'}).join("");
+}
+async function up(f){
+ var path=crypto.randomUUID()+"-"+f.name.replace(/[^a-zA-Z0-9._-]/g,"_"),r=await db.storage.from("product-media").upload(path,f,{contentType:f.type});
+ if(r.error)throw r.error;return db.storage.from("product-media").getPublicUrl(path).data.publicUrl;
+}
+async function psave(){
+ var e=$("p_e"),fi=[].slice.call($("f_i").files),fv=[].slice.call($("f_v").files),name=$("p_n").value.trim(),price=parseInt($("p_p").value,10);
+ if(!name||isNaN(price)||price<0){e.textContent="Add a name and a price.";return}
+ if(ed.images.length+fi.length>6){e.textContent="Maximum 6 photos.";return}
+ if(ed.videos.length+fv.length>2){e.textContent="Maximum 2 videos.";return}
+ $("p_save").disabled=true;e.textContent="Uploading...";
+ try{
+  for(var i=0;i<fi.length;i++)ed.images.push(await up(fi[i]));
+  for(var j=0;j<fv.length;j++)ed.videos.push(await up(fv[j]));
+  var row={name:name,category:$("p_c").value,description:$("p_d").value.trim(),price:price,in_stock:$("p_s").checked,images:ed.images,videos:ed.videos,image_url:ed.images[0]||null};
+  var r=ed.id?await db.from("products").update(row).eq("id",ed.id):await db.from("products").insert(row);
+  if(r.error)throw r.error;
+  var paths=gone.map(pathOf).filter(Boolean);if(paths.length)await db.storage.from("product-media").remove(paths);
+  closeDlg();toast("Product saved");products();
+ }catch(x){e.textContent=x.message||"Could not save.";$("p_save").disabled=false}
+}
+async function delProd(id){
+ var p=PR.filter(function(x){return x.id===id})[0];if(!confirm('Delete "'+p.name+'" and its photos and videos? This cannot be undone.'))return;
+ var r=await db.from("products").delete().eq("id",id);if(r.error)return toast(r.error.message);
+ var paths=p.images.concat(p.videos).map(pathOf).filter(Boolean);if(paths.length)await db.storage.from("product-media").remove(paths);
+ toast("Product deleted");products();
+}
+
+/* ---------- admins and permissions ---------- */
+async function admins(){
+ var r=await db.from("admins").select("*").order("created_at"),A=r.data||[];
+ $("main").innerHTML='<h2>Admins and permissions</h2><div class="bar"><button class="btn" id="aadd">Add admin</button></div><table><tr><th>Name</th><th>Email</th><th>Role</th><th>Can do</th><th>Status</th></tr>'+A.map(function(a){return '<tr class="row" data-a="'+esc(a.email)+'"><td>'+esc(a.name)+'</td><td>'+esc(a.email)+'</td><td>'+a.role+'</td><td>'+(a.role==="owner"?"Everything":esc(a.permissions.map(function(p){return PERMS.filter(function(x){return x[0]===p})[0][1]}).join(", ")||"Nothing"))+'</td><td>'+(a.active?"Active":"Blocked")+'</td></tr>'}).join("")+'</table>';
+ $("aadd").onclick=function(){aform(null)};
+ $("main").onclick=function(e){var tr=e.target.closest("[data-a]");if(tr)aform(A.filter(function(x){return x.email===tr.dataset.a})[0])};
+}
+function aform(a){
+ var n=!a,own=a&&a.role==="owner",lock=own&&me.role!=="owner";a=a||{email:"",name:"",role:"staff",permissions:[],active:true};
+ dlg('<h2>'+(n?"Add admin":"Edit admin")+'</h2><label>Email (they must create an account with this email)</label><input id="a_e" type="email" value="'+esc(a.email)+'"'+(n?"":" disabled")+'><label>Name</label><input id="a_n" value="'+esc(a.name)+'">'+
+ (own?'<p>Owner has full access to everything.</p>':'<label>What this admin can control</label>'+PERMS.map(function(p){return '<label class="perm"><input type="checkbox" data-p="'+p[0]+'"'+(a.permissions.indexOf(p[0])>-1?" checked":"")+'> '+p[1]+'</label>'}).join(""))+
+ '<label class="perm"><input id="a_a" type="checkbox"'+(a.active?" checked":"")+'> Active (untick to block login)</label><p class="err" id="a_x"></p><p>'+(lock?"":'<button class="btn" id="a_s">Save</button> ')+(!n&&!own&&a.email!==me.email?'<button class="btn bad" id="a_d">Remove</button> ':'')+'<button class="btn alt" onclick="closeDlg()">Close</button></p>');
+ if($("a_s"))$("a_s").onclick=async function(){
+  var email=$("a_e").value.trim().toLowerCase(),perms=[].slice.call(document.querySelectorAll("[data-p]:checked")).map(function(c){return c.dataset.p});
+  if(!email){$("a_x").textContent="Enter an email.";return}
+  var row={name:$("a_n").value.trim(),active:$("a_a").checked};if(!own)row.permissions=perms;
+  var r=n?await db.from("admins").insert(Object.assign({email:email,role:"staff"},row)):await db.from("admins").update(row).eq("email",a.email);
+  if(r.error){$("a_x").textContent=r.error.message;return}closeDlg();toast("Saved");admins()};
+ if($("a_d"))$("a_d").onclick=async function(){if(!confirm("Remove "+a.email+"?"))return;var r=await db.from("admins").delete().eq("email",a.email);if(r.error){$("a_x").textContent=r.error.message;return}closeDlg();admins()};
+}
+boot();
+</script></body></html>
